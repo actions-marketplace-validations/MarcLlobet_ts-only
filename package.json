@@ -1,14 +1,25 @@
 {
   "name": "ts-only",
-  "version": "2.0.0",
+  "version": "2.4.0",
   "description": "Keep a repository TypeScript-only: a CLI and GitHub Action that fail when JavaScript files appear.",
   "keywords": [
     "typescript",
     "javascript",
+    "typescript-only",
+    "no-javascript",
+    "lint",
+    "linter",
+    "migration",
+    "monorepo",
+    "git-hooks",
     "github-action",
+    "cli",
     "ci"
   ],
-  "homepage": "https://github.com/MarcLlobet/ts-only#readme",
+  "homepage": "https://marcllobet.github.io/ts-only/",
+  "bugs": {
+    "url": "https://github.com/MarcLlobet/ts-only/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MarcLlobet/ts-only.git"
@@ -20,18 +31,28 @@
     "ts-only": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/action.js",
+    "skills"
   ],
   "engines": {
     "node": ">=18"
   },
   "scripts": {
     "build": "rm -rf dist && tsc",
-    "test": "node --test \"src/*.test.ts\" \"scripts/*.test.ts\"",
+    "test": "node --test \"src/*.test.ts\" \"scripts/*.test.ts\" \"site/*.test.ts\"",
     "lint": "eslint --config ./eslint.config.ts",
-    "tscheck": "tsc --noEmit",
+    "tscheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json",
+    "test:e2e": "pnpm run build && node --test --test-concurrency=1 \"e2e/*/*.test.ts\"",
+    "test:e2e:hooks": "pnpm run build && node --test --test-concurrency=1 \"e2e/hooks/*.test.ts\"",
+    "test:e2e:providers": "node --test --test-concurrency=1 \"e2e/providers/*.test.ts\"",
+    "test:e2e:schemas": "node --test \"e2e/schemas/*.test.ts\"",
+    "smoke": "pnpm run build && node scripts/smoke.ts",
     "ts-only": "node src/cli.ts",
-    "prepare": "husky || true"
+    "prepare": "husky || true",
+    "build:site": "pnpm run build && rm -rf _site && tsc -p tsconfig.site.json && node scripts/build-site.ts",
+    "schemas:update": "node e2e/schemas/update.ts",
+    "renovate:update": "node scripts/renovate.ts"
   },
   "publishConfig": {
     "access": "public"
@@ -39,13 +60,19 @@
   "devDependencies": {
     "@eslint/js": "^9.27.0",
     "@types/node": "^22.15.21",
+    "ajv": "^8.20.0",
     "eslint": "^9.27.0",
     "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-functional": "^10.0.1",
+    "eslint-plugin-sonarjs": "^4.2.3",
     "husky": "^9.1.7",
     "jiti": "^2.7.0",
+    "markdown-it": "^15.0.3",
     "prettier": "^3.9.10",
+    "shiki": "^4.6.1",
     "typescript": "^5.0.0",
-    "typescript-eslint": "^8.32.1"
+    "typescript-eslint": "^8.32.1",
+    "yaml": "^2.9.1"
   },
-  "dependencies": {}
+  "packageManager": "pnpm@12.21.0"
 }

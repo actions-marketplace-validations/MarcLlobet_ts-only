@@ -1,8 +1,16 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MarcLlobet/ts-only/main/site/logo.svg" alt="ts-only logo" width="96" height="96" />
+</p>
+
 # ts-only
 
-**TypeScript-only projects, zero JS allowed!**
+**Keep your repository 100% TypeScript.** ts-only fails the build the moment a JavaScript file sneaks in, and tells you how to fix it.
 
-ts-only fails when a JavaScript file (`.js`, `.jsx`, `.mjs`, `.cjs`) appears in your repository, and tells you how to fix it:
+[![npm](https://img.shields.io/npm/v/ts-only)](https://www.npmjs.com/package/ts-only)
+[![CI](https://github.com/MarcLlobet/ts-only/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MarcLlobet/ts-only/actions/workflows/ci.yml)
+[![E2E](https://github.com/MarcLlobet/ts-only/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/MarcLlobet/ts-only/actions/workflows/e2e.yml)
+[![Package size](https://img.shields.io/endpoint?url=https%3A%2F%2Fmarcllobet.github.io%2Fts-only%2Fsize%2Ftotal.json)](https://marcllobet.github.io/ts-only/docs/reference/size/)
+[![License](https://img.shields.io/npm/l/ts-only)](https://www.npmjs.com/package/ts-only)
 
 ```
 $ npx ts-only
@@ -11,11 +19,17 @@ $ npx ts-only
   vite.config.mjs: Rename it to vite.config.mts, or add it to .tsonlyignore if it has to stay JavaScript.
 ```
 
-It only checks files tracked by git, so `node_modules`, build output and anything else you don't commit never counts.
+- **One line in CI**, and no configuration.
+- **Tells you the fix**, on the file, in the pull request.
+- **Only checks what git tracks.** `node_modules` and build output never count.
+- **Has an escape hatch** for the files that must stay JavaScript.
+- **No npm dependencies.** It only needs Node.js 18+ and git.
 
-## In GitHub Actions
+[Try it in your browser](https://marcllobet.github.io/ts-only/#demo) · [Documentation](https://marcllobet.github.io/ts-only/docs/)
 
-Add `.github/workflows/ts-only.yml`:
+## Use it
+
+In GitHub Actions, add `.github/workflows/ts-only.yml`:
 
 ```yaml
 name: ts-only
@@ -33,68 +47,27 @@ jobs:
       - uses: MarcLlobet/ts-only@v2
 ```
 
-Each JavaScript file gets an annotation on the pull request with the fix, and the job summary lists them all. To block merges, add `ts-only` as a required status check in **Settings → Rules → Rulesets**.
+Anywhere else, run `npx ts-only` as a step: it exits with `1` when it finds JavaScript.
 
-To check only part of a repository, such as one package of a monorepo, pass a folder or a file:
-
-```yaml
-- uses: MarcLlobet/ts-only@v2
-  with:
-    path: packages/web
-```
-
-The step's outputs are `count` (number of JavaScript files) and `files` (a JSON array with their paths).
-
-## With npm
-
-```sh
-npx ts-only                # the whole repository
-npx ts-only packages/web   # a folder
-npx ts-only src/app.js     # a single file
-```
-
-It exits with `1` when it finds JavaScript files, `0` when there are none, and `2` when it can't run (the path doesn't exist, or it isn't inside a git repository).
-
-To use it in your project:
+Or run it before every commit, from your own machine:
 
 ```sh
 npm install --save-dev ts-only
+npx ts-only
 ```
 
-```json
-{
-  "scripts": {
-    "check:ts-only": "ts-only"
-  }
-}
-```
+It works with GitLab CI, CircleCI, Bitbucket, Azure Pipelines, Jenkins, Husky, lint-staged, Lefthook, simple-git-hooks and pre-commit, and each one is tested. See the [guides for each tool](https://marcllobet.github.io/ts-only/docs/integrations/ci/).
 
-**Before every commit**, with [Husky](https://typicode.github.io/husky/):
+## Already have JavaScript?
 
 ```sh
-echo "npx ts-only" >> .husky/pre-commit
+npx ts-only --init
 ```
 
-**In any other CI** (GitLab, CircleCI, Bitbucket…), run `npx ts-only` as a step.
+This writes a `.tsonlyignore` (it works like `.gitignore`) with every JavaScript file you have today, so the check passes now and fails for any new one. Delete a line when you convert its file; a line that matches nothing is reported, so the list stays honest.
 
-## .tsonlyignore
+## More
 
-Files that have to stay JavaScript go in a `.tsonlyignore` file. It works exactly like `.gitignore`: same patterns, `!` to re-include, and you can put one in any folder.
-
-```gitignore
-# Generated or vendored code
-public/vendor/
-
-# Config files that tools still require as JavaScript
-*.config.cjs
-
-# Everything in legacy/ except the file that is already being migrated
-legacy/*
-!legacy/router.js
-```
-
-**Migrating a JavaScript codebase?** List every current JavaScript file, then delete lines as you convert them. New JavaScript files will fail from day one:
-
-```sh
-git ls-files '*.js' '*.jsx' '*.mjs' '*.cjs' | sed 's|^|/|' > .tsonlyignore
-```
+- [Documentation](https://marcllobet.github.io/ts-only/docs/): options, monorepos, the GitHub Action's inputs and outputs, troubleshooting
+- [Use with AI agents](https://marcllobet.github.io/ts-only/docs/guide/ai-agents/): a skill and `llms.txt`
+- [Changelog](https://github.com/MarcLlobet/ts-only/blob/main/CHANGELOG.md)

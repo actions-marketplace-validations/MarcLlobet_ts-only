@@ -6,9 +6,22 @@ on:
 
 concurrency: release
 
+env:
+  # actions/checkout runs `git init`, which prints a hint about the default
+  # branch name unless one is configured. This sets it for every git in the job.
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   release:
-    if: ${{ !startsWith(github.event.head_commit.message, 'release:') }}
+    # Only a merge titled patch:, minor: or major: can release. For the others
+    # (skip:, or no prefix) the job would only install everything to find that out.
+    if: >-
+      ${{ !startsWith(github.event.head_commit.message, 'release:') &&
+      (contains(github.event.head_commit.message, 'patch:') ||
+      contains(github.event.head_commit.message, 'minor:') ||
+      contains(github.event.head_commit.message, 'major:')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -17,9 +30,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
+      - uses: ./.github/actions/setup
 
       - id: plan
         run: node scripts/release.ts
@@ -37,4 +48,4 @@ jobs:
           git push origin HEAD:main "$TAG" && git push -f origin "$MAJOR"
           gh release create "$TAG" --title "$TAG" --notes-file release-notes.md
           npm install -g npm@^11.5.1
-          npm ci && npm run build && npm publish
+          pnpm run build && npm publish

@@ -1,0 +1,157 @@
+name: E2E
+
+# End-to-end tests of every documented integration with the real tool (Git hook
+# tools, act, gitlab-ci-local, Docker images). They need network and Docker, so
+# they are not part of `pnpm test`.
+#
+# The jobs come from the integrations in site/tools.ts (scripts/e2e.ts): one
+# job per integration, named `<name> [<id>]`, running the tests whose names
+# start with `[<id>] `, with the tool versions pinned there. Renovate opens a
+# pull request labelled `integration:<id>` when one of those tools releases a
+# new version, and only that integration runs. The last job records what each
+# one did (e2e-results.json), which the website shows next to the integration.
+#
+# They run on pull requests that touch what they cover, when main's pins,
+# snippets or tests change, after every release, and weekly, for what changes without a version: a floating image tag like
+# cimg/node:lts. The packed CLI on each system, Node.js and git is the
+# Compatibility workflow.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "docs/**"
+      - "e2e/**"
+      - "src/**"
+      - "site/**"
+      - "scripts/e2e.ts"
+      - "action.yml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "tsconfig*.json"
+      - ".nvmrc"
+      - ".github/actions/setup/**"
+      - ".github/workflows/e2e.yml"
+  # A merged update of a pinned version or a snippet, so the site shows it soon.
+  push:
+    branches: [main]
+    paths:
+      - "site/tools.ts"
+      - "docs/snippets/**"
+      - "e2e/**"
+      - "scripts/e2e.ts"
+      - ".github/workflows/e2e.yml"
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its run; releases, weekly runs and
+# manual ones are never cancelled.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # actions/checkout runs `git init`, which prints a hint about the default
+  # branch name unless one is configured. This sets it for every git in the job.
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+  # Pull requests and manual runs test their own checkout; after a release, the default branch.
+  REF: ${{ github.event_name == 'workflow_run' && github.event.repository.default_branch || github.ref }}
+
+jobs:
+  plan:
+    name: Plan the integrations
+    # After a release only if it succeeded; on a label only if it names an integration.
+    if: >-
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
+      (github.event.action != 'labeled' || startsWith(github.event.label.name, 'integration:'))
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REF }}
+      - uses: ./.github/actions/setup
+      - id: matrix
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node scripts/e2e.ts matrix >> "$GITHUB_OUTPUT"
+
+  integration:
+    name: ${{ matrix.name }} [${{ matrix.id }}]
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REF }}
+      - uses: ./.github/actions/setup
+
+      # What each integration needs besides Node.js and pnpm (`setup` in site/tools.ts).
+      - if: contains(matrix.setup, 'bun')
+        uses: oven-sh/setup-bun@v2
+      - if: contains(matrix.setup, 'python')
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - if: contains(matrix.setup, 'python')
+        run: pip install "pre-commit==${{ matrix.versions['pre-commit'] }}"
+      - if: contains(matrix.setup, 'act')
+        run: |
+          curl -fsSL "https://github.com/nektos/act/releases/download/${{ matrix.versions['nektos/act'] }}/act_Linux_x86_64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin act
+          act --version
+      - if: contains(matrix.setup, 'gitlab-ci-local')
+        run: npm install --global "gitlab-ci-local@${{ matrix.versions['gitlab-ci-local'] }}"
+
+      - run: pnpm run build
+      - name: Run the tests of ${{ matrix.id }}
+        run: |
+          node --test --test-concurrency=1 --test-name-pattern "^\[${{ matrix.id }}\] " \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination=results.tap \
+            ${{ matrix.files }}
+          # A test named without its [id] would be skipped, and the job would pass with nothing run.
+          grep -Eq '^# pass [1-9]' results.tap || {
+            echo "::error::No test of ${{ matrix.id }} ran: name its tests [${{ matrix.id }}] …"
+            exit 1
+          }
+
+  report:
+    name: Record the results
+    needs: [plan, integration]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REF }}
+      - uses: ./.github/actions/setup
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100" > jobs.json
+          node scripts/e2e.ts report jobs.json > e2e-results.json
+          cat e2e-results.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: e2e-results.json
+          retention-days: 90

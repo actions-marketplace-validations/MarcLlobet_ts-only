@@ -1,44 +1,147 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { isJavaScript, type UnusedLine } from "./report.ts";
 
-const RENAMES: Record<string, string> = {
-  ".js": ".ts",
-  ".jsx": ".tsx",
-  ".mjs": ".mts",
-  ".cjs": ".cts",
-};
+export {
+  annotation,
+  countLabel,
+  suggestion,
+  unusedLabel,
+  unusedMessage,
+  type UnusedLine,
+} from "./report.ts";
 
-export const suggestion = (file: string): string => {
-  const ext = path.extname(file);
-  return `Rename it to ${path.basename(file, ext)}${RENAMES[ext]}, or add it to .tsonlyignore if it has to stay JavaScript.`;
-};
+export const IGNORE_FILE = ".tsonlyignore";
 
-const gitFiles = (target: string, ...options: string[]): string[] =>
-  execFileSync(
-    "git",
-    ["ls-files", "-z", "--cached", ...options, "--", target],
-    {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    },
-  )
-    .split("\0")
-    .filter(Boolean);
-
-export const findJavaScript = (target = "."): string[] => {
-  if (!fs.existsSync(target)) throw new Error(`${target} does not exist`);
-  try {
-    const ignored = new Set(
-      gitFiles(target, "--ignored", "--exclude-per-directory=.tsonlyignore"),
-    );
-    return gitFiles(target).filter(
-      (file) =>
-        path.extname(file) in RENAMES &&
-        !ignored.has(file) &&
-        fs.existsSync(file),
-    );
-  } catch {
-    throw new Error(`${target} is not inside a git repository`);
+const gitError = (error: unknown, targets: string[]): Error => {
+  const { code, stderr, message } = error as NodeJS.ErrnoException & {
+    stderr?: Buffer | string;
+  };
+  if (code === "ENOENT") return new Error("git is not installed");
+  const detail = String(stderr ?? "").trim();
+  if (/not a git repository/i.test(detail)) {
+    return new Error(`${targets.join(", ")} is not inside a git repository`);
   }
+  return new Error(`git failed: ${detail || message}`);
+};
+
+const gitFiles = (targets: string[], ...options: string[]): string[] => {
+  try {
+    return execFileSync(
+      "git",
+      ["ls-files", "-z", "--cached", ...options, "--", ...targets],
+      {
+        encoding: "utf8",
+        maxBuffer: 1024 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    )
+      .split("\0")
+      .filter(Boolean);
+  } catch (error) {
+    throw gitError(error, targets);
+  }
+};
+
+const toTargets = (target: string | string[]): string[] => {
+  const given = [target].flat().filter(Boolean);
+  const targets = given.length ? given : ["."];
+  const missing = targets.find((item) => !fs.existsSync(item));
+  if (missing) throw new Error(`${missing} does not exist`);
+  return targets;
+};
+
+export const findJavaScript = (target: string | string[] = "."): string[] => {
+  const targets = toTargets(target);
+  const ignored = new Set(
+    gitFiles(targets, "--ignored", `--exclude-per-directory=${IGNORE_FILE}`),
+  );
+  return gitFiles(targets).filter(
+    (file) => isJavaScript(file) && !ignored.has(file),
+  );
+};
+
+/** The lines of a .tsonlyignore that can match a file: not blank, not a comment, not a `!` re-include. */
+const patternLines = (content: string): { line: number; pattern: string }[] =>
+  content
+    .split(/\r?\n/)
+    .map((raw, index) => ({
+      line: index + 1,
+      pattern: raw.replace(/(?<!\\)\s+$/, ""),
+    }))
+    .filter(({ pattern }) => pattern && !/^[#!]/.test(pattern));
+
+/** The numbers of the lines that decide what happens to at least one of `files`. */
+const decidingLines = (ignoreFile: string, files: string[]): Set<number> => {
+  if (!files.length) return new Set();
+  const directory = path.resolve(path.dirname(ignoreFile));
+  // `--git-dir` may print a relative path, so resolve it (`--absolute-git-dir` needs git 2.13).
+  const gitDir = path.resolve(
+    execFileSync("git", ["rev-parse", "--git-dir"], { encoding: "utf8" }).trim(),
+  );
+  const { stdout, status, stderr } = spawnSync(
+    "git",
+    [
+      "-c",
+      `core.excludesFile=${path.resolve(ignoreFile)}`,
+      `--git-dir=${gitDir}`,
+      `--work-tree=${directory}`,
+      "check-ignore",
+      "--verbose",
+      "-z",
+      "--no-index",
+      "--stdin",
+    ],
+    { encoding: "utf8", input: `${files.join("\0")}\0`, maxBuffer: 1 << 30 },
+  );
+  // 0: some file is ignored, 1: none is. Anything else is a failure.
+  if (status !== 0 && status !== 1) throw gitError({ stderr }, [ignoreFile]);
+  const fields = stdout.split("\0");
+  const rows = Array.from({ length: Math.floor(fields.length / 4) }, (_, i) =>
+    fields.slice(i * 4, i * 4 + 4),
+  );
+  return new Set(
+    rows
+      .filter(
+        ([source = ""]) => path.resolve(source) === path.resolve(ignoreFile),
+      )
+      .map(([, line = ""]) => Number(line)),
+  );
+};
+
+const unusedIn = (ignoreFile: string, javaScript: string[]): UnusedLine[] => {
+  const directory = path.posix.dirname(ignoreFile);
+  const files = javaScript
+    .filter((file) => directory === "." || file.startsWith(`${directory}/`))
+    .map((file) => path.posix.relative(directory, file));
+  const used = decidingLines(ignoreFile, files);
+  return patternLines(fs.readFileSync(ignoreFile, "utf8"))
+    .filter(({ line }) => !used.has(line))
+    .map(({ line, pattern }) => ({ file: ignoreFile, line, pattern }));
+};
+
+const isInside = (file: string, target: string): boolean => {
+  const root = path.posix.normalize(target);
+  return root === "." || file === root || file.startsWith(`${root}/`);
+};
+
+/**
+ * The lines of every .tsonlyignore that match no JavaScript file git tracks, so
+ * they can be deleted. Only the files inside `target` are looked at.
+ */
+export const findUnusedIgnoreLines = (
+  target: string | string[] = ".",
+): UnusedLine[] => {
+  const targets = toTargets(target);
+  const ignoreFiles = gitFiles(["."], "--others", "--exclude-standard").filter(
+    (file) =>
+      path.posix.basename(file) === IGNORE_FILE &&
+      targets.some((item) => isInside(file, item)) &&
+      // A list of exceptions that isn't there makes no exceptions, and has no lines to check.
+      fs.existsSync(file),
+  );
+  if (!ignoreFiles.length) return [];
+  const javaScript = gitFiles(["."]).filter(isJavaScript);
+  return ignoreFiles.flatMap((file) => unusedIn(file, javaScript));
 };
