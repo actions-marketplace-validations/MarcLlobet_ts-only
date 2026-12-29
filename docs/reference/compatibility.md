@@ -5,7 +5,7 @@ description: The tools ts-only is documented for, and how each one is verified.
 
 # Compatibility
 
-Every tool this documentation shows is checked by an automated test, and the page says how. Each tool has its own job in the [E2E workflow](https://github.com/MarcLlobet/ts-only/actions/workflows/e2e.yml), and the **Last run** column links to its latest run on the main branch, with the versions of the tool it tested. The jobs run on pull requests that change the documentation, the source or the tests, on every merge to the main branch, and whenever a tool publishes a new version: the versions are pinned, and [Renovate](https://docs.renovatebot.com) proposes each new one in a pull request that runs that tool's job first.
+Every tool this documentation shows is checked by an automated test, and the page says how. Each tool has its own job in the [E2E workflow](https://github.com/MarcLlobet/ts-only/actions/workflows/e2e.yml), and the **Last run** column links to its latest run on the main branch, with the versions of the tool it tested. All of them run on every merge to the main branch, before a release. A pull request runs the ones whose configuration or tests it changes. That includes new versions of the tools: the versions are pinned, and [Renovate](https://docs.renovatebot.com) proposes the new ones every month in a pull request, which runs the jobs of those tools first.
 
 [![CI](https://github.com/MarcLlobet/ts-only/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MarcLlobet/ts-only/actions/workflows/ci.yml)
 [![E2E](https://github.com/MarcLlobet/ts-only/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/MarcLlobet/ts-only/actions/workflows/e2e.yml)
@@ -40,9 +40,9 @@ The [Compatibility workflow](https://github.com/MarcLlobet/ts-only/blob/main/.gi
 | Node.js 18 on Windows | Windows paths, line endings and Git for Windows, on the oldest Node.js. |
 | The newest Node.js | An API removed or changed since Node.js 18 would show here. |
 
-The unit tests also run from source on Windows and on git 2.0, and macOS has one job that runs the unit tests and then the package on Node.js 18: Apple's git, a temporary folder behind a symlink and case-insensitive files. Every combination would be dozens of jobs. Each one covers a risk the others don't.
+The unit tests also run from source on Windows and on git 2.0. Every combination would be dozens of jobs. Each one covers a risk the others don't. On a pull request, the workflow runs only when `src/` or the script that runs the package changes.
 
-The workflow runs only when `src/` or the script that runs the package changes.
+macOS has [its own workflow](https://github.com/MarcLlobet/ts-only/blob/main/.github/workflows/macos.yml), which is run by hand: the unit tests, and then the package on Node.js 18, with Apple's git, a temporary folder behind a symlink and case-insensitive files.
 
 ## Git
 
