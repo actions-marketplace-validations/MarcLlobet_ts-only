@@ -50,7 +50,7 @@ jobs:
           - { name: git 2.0, os: ubuntu-latest, git: v2.0.0 }
           # Linux with the newest git is the CI workflow's `pnpm test`.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -66,7 +66,7 @@ jobs:
     name: Pack the CLI
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup
       - run: pnpm run build
       - run: |
@@ -95,7 +95,7 @@ jobs:
           - { name: Node.js 26, os: ubuntu-latest, node: 26 }
     steps:
       # Only for the step that builds git; the package itself comes from `pack`.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           sparse-checkout: |
             .github/actions
